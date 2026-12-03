@@ -1,7 +1,7 @@
-// Reglas de negocio. No sabe de HTTP (req/res) ni de SQL.
+// Reglas de negocio. No sabe de HTTP (req/res) ni de cómo se guardan los datos.
 const { ErrorApi } = require('./errores');
 const { validarReserva, interpretarId } = require('./validacion');
-const repo = require('./repositorio');
+const repo = require('./repositorioMongo');
 const eventos = require('./eventos');
 const { generarCsv } = require('./csv');
 
@@ -10,13 +10,13 @@ const ESTADOS = ['activa', 'cancelada'];
 function exigirId(texto) {
   const id = interpretarId(texto);
   if (id === null) {
-    throw new ErrorApi(400, 'ID_INVALIDO', 'El id debe ser un número entero positivo');
+    throw new ErrorApi(400, 'ID_INVALIDO', 'El id de la reserva no tiene un formato válido');
   }
   return id;
 }
 
-function exigirReserva(id) {
-  const reserva = repo.buscarReserva(id);
+async function exigirReserva(id) {
+  const reserva = await repo.buscarReserva(id);
   if (!reserva) {
     throw new ErrorApi(404, 'RESERVA_NO_ENCONTRADA', `No existe la reserva ${id}`);
   }
@@ -31,27 +31,28 @@ function exigirDatosValidos(datos) {
   return reserva;
 }
 
-// idActual = 0 al crear (no excluye ninguna reserva)
-function exigirDisponible(reserva, idActual) {
-  if (!repo.habitacionExiste(reserva.habitacion)) {
-    throw new ErrorApi(404, 'HABITACION_NO_ENCONTRADA',
-      `La habitación ${reserva.habitacion} no existe`);
+async function exigirHabitacion(reserva) {
+  if (!(await repo.habitacionExiste(reserva.habitacion))) {
+    throw new ErrorApi(404, 'HABITACION_NO_ENCONTRADA', `La habitación ${reserva.habitacion} no existe`);
   }
-  const conflicto = repo.buscarConflicto(
-    reserva.habitacion, reserva.fecha_entrada, reserva.fecha_salida, idActual
+}
+
+// La comprobación de fechas ocupadas la hace el repositorio de forma atómica;
+// aquí solo se convierte su respuesta en el error 409
+function errorDeConflicto(resultado, habitacion) {
+  return new ErrorApi(
+    409,
+    'CONFLICTO_RESERVA',
+    `La habitación ${habitacion} ya está reservada en esas fechas`,
+    resultado.conflictoCon ? [`Reserva en conflicto: id ${resultado.conflictoCon}`] : undefined,
   );
-  if (conflicto) {
-    throw new ErrorApi(409, 'CONFLICTO_RESERVA',
-      `La habitación ${reserva.habitacion} ya está reservada en esas fechas`,
-      [`Reserva en conflicto: id ${conflicto.id}`]);
-  }
 }
 
 function listarHabitaciones() {
   return repo.listarHabitaciones();
 }
 
-function listarReservas({ habitacion, estado }) {
+async function listarReservas({ habitacion, estado }) {
   const detalles = [];
   if (habitacion !== undefined && typeof habitacion !== 'string') {
     detalles.push('habitacion debe ser un solo valor');
@@ -66,48 +67,49 @@ function listarReservas({ habitacion, estado }) {
 }
 
 // Reutiliza listarReservas, así acepta los mismos filtros y validaciones
-function exportarReservasCsv(filtros) {
-  return generarCsv(listarReservas(filtros));
+async function exportarReservasCsv(filtros) {
+  return generarCsv(await listarReservas(filtros));
 }
 
-function obtenerReserva(idTexto) {
+async function obtenerReserva(idTexto) {
   return exigirReserva(exigirId(idTexto));
 }
 
-// better-sqlite3 es síncrono: entre comprobar y guardar nadie más puede intervenir
-function crearReserva(datos) {
+async function crearReserva(datos) {
   const reserva = exigirDatosValidos(datos);
-  exigirDisponible(reserva, 0);
-  const creada = repo.insertarReserva(reserva);
-  eventos.emit('reserva:creada', creada);
-  return creada;
+  await exigirHabitacion(reserva);
+  const resultado = await repo.crearReserva(reserva);
+  if (!resultado.ok) throw errorDeConflicto(resultado, reserva.habitacion);
+  eventos.emit('reserva:creada', resultado.reserva);
+  return resultado.reserva;
 }
 
-function reemplazarReserva(idTexto, datos) {
+async function reemplazarReserva(idTexto, datos) {
   const id = exigirId(idTexto);
-  const existente = exigirReserva(id);
+  const existente = await exigirReserva(id);
   if (existente.estado === 'cancelada') {
     throw new ErrorApi(409, 'RESERVA_CANCELADA', 'No se puede modificar una reserva cancelada');
   }
   const reserva = exigirDatosValidos(datos);
-  exigirDisponible(reserva, id); // excluye la propia reserva para que no choque consigo misma
-  const modificada = repo.actualizarReserva(id, reserva);
-  eventos.emit('reserva:modificada', modificada);
-  return modificada;
+  await exigirHabitacion(reserva);
+  const resultado = await repo.reemplazarReserva(id, reserva);
+  if (!resultado.ok) throw errorDeConflicto(resultado, reserva.habitacion);
+  eventos.emit('reserva:modificada', resultado.reserva);
+  return resultado.reserva;
 }
 
-function cancelarReserva(idTexto) {
+async function cancelarReserva(idTexto) {
   const id = exigirId(idTexto);
-  const existente = exigirReserva(id);
-  if (existente.estado === 'cancelada') {
+  await exigirReserva(id); // si no existe, responde 404
+  const cancelada = await repo.cancelarReserva(id);
+  if (!cancelada) {
     throw new ErrorApi(409, 'RESERVA_CANCELADA', 'La reserva ya estaba cancelada');
   }
-  const cancelada = repo.cancelarReserva(id);
   eventos.emit('reserva:cancelada', cancelada);
   return cancelada;
 }
 
 module.exports = {
   listarHabitaciones, listarReservas, exportarReservasCsv, obtenerReserva,
-  crearReserva, reemplazarReserva, cancelarReserva
+  crearReserva, reemplazarReserva, cancelarReserva,
 };

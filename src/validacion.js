@@ -39,9 +39,9 @@ function validarReserva(datos) {
   return { errores, reserva };
 }
 
+// El id de una reserva es el identificador de MongoDB: 24 caracteres hexadecimales
 function interpretarId(texto) {
-  const n = Number(texto);
-  return Number.isInteger(n) && n > 0 ? n : null;
+  return typeof texto === 'string' && /^[0-9a-f]{24}$/i.test(texto) ? texto : null;
 }
 
 module.exports = { esFechaValida, validarReserva, interpretarId };
