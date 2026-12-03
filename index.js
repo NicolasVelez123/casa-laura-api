@@ -12,7 +12,9 @@ async function iniciar() {
   await repo.prepararIndices();
 
   const servidor = http.createServer(app);
-  const io = new Server(servidor);
+  const io = new Server(servidor, {
+    cors: { origin: config.frontendUrls.length > 0 ? config.frontendUrls : true },
+  });
 
   io.on('connection', (socket) => {
     console.log(`Cliente conectado: ${socket.id}`);

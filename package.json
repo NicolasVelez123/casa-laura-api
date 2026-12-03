@@ -4,15 +4,27 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
+  "start": "node index.js",
+  "sembrar": "node scripts/sembrar-habitaciones.js",
+  "probar:datos": "node scripts/probar-reservas.js",
+  "respaldar": "node scripts/respaldar.js",
+  "restaurar": "node scripts/respaldar.js restaurar",
+  "rendimiento": "node scripts/medir-rendimiento.js"
+},
+"engines": {
+  "node": ">=20"
+},
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "compression": "^1.8.2",
+    "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
     "mongodb": "^7.9.1",
     "socket.io": "^4.8.4"
   }

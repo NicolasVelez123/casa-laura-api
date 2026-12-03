@@ -7,6 +7,11 @@ const config = {
   puerto: Number(process.env.PORT) || 3000,
   mongoUri: process.env.MONGODB_URI,
   mongoBase: process.env.MONGODB_DB ?? 'casalaura',
+  // Direcciones del front-end autorizadas por CORS, separadas por coma
+  frontendUrls: (process.env.FRONTEND_URL ?? '')
+    .split(',')
+    .map((url) => url.trim().replace(/\/$/, ''))
+    .filter(Boolean),
   // Solo para desarrollo: DNS alternativos si tu red bloquea la consulta SRV
   dnsServidores: (process.env.DNS_SERVERS ?? '')
     .split(',')
